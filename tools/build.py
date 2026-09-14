@@ -3,7 +3,9 @@
 
 usage: tools/build.py "<путь к ChatExport_...>"
 """
-import gzip, hashlib, json, os, re, shutil, subprocess, sys, tempfile
+import gzip, hashlib, itertools, json, os, re, shutil, subprocess, sys, tempfile
+import numpy as np
+from PIL import Image, ImageSequence
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -65,6 +67,80 @@ def webm_to_webp(src, dst):
                         "-o", dst], check=True, capture_output=True)
 
 
+SIMILAR = 0.89  # ниже начинаются разные стикеры с общим фоном (другая подпись/цвет)
+
+
+def features(path):
+    """До 8 кадров: обрезка по альфе, серый фон, 32x32, z-нормировка — устойчиво к пересжатию, фазе и кропу."""
+    fr = [f.copy() for f in ImageSequence.Iterator(Image.open(path))]
+    out = []
+    for i in sorted({int(k * len(fr) / 8) for k in range(8)}):
+        f = fr[i].convert("RGBA")
+        bb = f.getchannel("A").point(lambda a: 255 if a > 20 else 0).getbbox()
+        if bb:
+            f = f.crop(bb)
+        bg = Image.new("RGBA", f.size, (128, 128, 128, 255))
+        bg.alpha_composite(f)
+        v = np.asarray(bg.convert("L").resize((32, 32), Image.BILINEAR), dtype=np.float32).ravel()
+        v = (v - v.mean()) / (v.std() + 8)
+        out.append(v / (np.linalg.norm(v) or 1))
+    return np.stack(out)
+
+
+def merge_visual(items):
+    """Склеивает визуальные дубли: один стикер, пришедший разными файлами."""
+    parent = {g["id"]: g["id"] for g in items}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    feats = {g["id"]: features(os.path.join(SITE, g["src"])) for g in items if g["kind"] != "tgs"}
+    for a, b in itertools.combinations(feats, 2):
+        m = feats[a] @ feats[b].T
+        if min(m.max(1).mean(), m.max(0).mean()) >= SIMILAR:
+            parent[find(a)] = find(b)
+    extra = os.path.join(ROOT, "tools", "merge_extra.json")
+    for grp in json.load(open(extra)) if os.path.exists(extra) else []:
+        for x in grp[1:]:
+            if x in parent and grp[0] in parent:
+                parent[find(x)] = find(grp[0])
+
+    clusters = {}
+    for g in items:
+        clusters.setdefault(find(g["id"]), []).append(g)
+    merged = []
+    for grp in clusters.values():
+        grp.sort(key=lambda g: -g["count"])
+        head = grp[0]
+        for g in grp[1:]:
+            head["count"] += g["count"]
+            for s, n in g["by"].items():
+                head["by"][s] = head["by"].get(s, 0) + n
+            head["first"], head["last"] = min(head["first"], g["first"]), max(head["last"], g["last"])
+            for f in os.listdir(os.path.join(SITE, "s")):
+                if f.startswith(g["id"]):
+                    os.remove(os.path.join(SITE, "s", f))
+            for f in os.listdir(SRC):
+                if f.startswith(g["id"]):
+                    os.remove(os.path.join(SRC, f))
+        merged.append(head)
+    print(f"visual merge: {len(items)} -> {len(merged)}")
+    return merged
+
+
+def is_dark(path):
+    """Тёмный рисунок на прозрачном фоне — на тёмной плитке невидим."""
+    fr = [f for f in ImageSequence.Iterator(Image.open(path))]
+    px = np.asarray(fr[len(fr) // 2].convert("RGBA"), dtype=np.float32)
+    vis = px[..., 3] > 20
+    if vis.mean() > 0.9:
+        return False
+    return bool(vis.any() and px[..., :3][vis].mean() < 60)
+
+
 def main():
     export = sys.argv[1]
     uses = parse(export)
@@ -101,8 +177,11 @@ def main():
 
     with ThreadPoolExecutor(os.cpu_count()) as ex:
         items = list(ex.map(prep, groups.values()))
+    items = merge_visual(items)
 
     items.sort(key=lambda g: (-g["count"], g["first"]))
+    for g in items:
+        g["dark"] = g["kind"] != "tgs" and is_dark(os.path.join(SITE, g["src"]))
     senders = {}
     for g in items:
         for s, n in g["by"].items():
@@ -111,7 +190,7 @@ def main():
         "total": sum(g["count"] for g in items),
         "range": [min(g["first"] for g in items), max(g["last"] for g in items)],
         "senders": sorted(senders, key=senders.get, reverse=True),
-        "stickers": [{k: g[k] for k in ("id", "kind", "src", "count", "by", "first", "last")} for g in items],
+        "stickers": [{k: g[k] for k in ("id", "kind", "src", "count", "by", "first", "last", "dark")} for g in items],
     }
     json.dump(data, open(os.path.join(SITE, "data.json"), "w"), ensure_ascii=False, separators=(",", ":"))
     print(f'uses={data["total"]} unique={len(items)} senders={senders} range={data["range"]}')
