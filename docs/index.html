@@ -34,6 +34,7 @@
   .tile { position: relative; aspect-ratio: 1; background: var(--card); border: 1px solid var(--line);
     border-radius: 18px; padding: 10px; cursor: pointer; transition: transform .12s; }
   .tile:active { transform: scale(.95); }
+  .tile, .tile img { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
   .tile img, .tile .lot { width: 100%; height: 100%; object-fit: contain; display: block; }
   .n { position: absolute; left: 7px; bottom: 6px; font-size: 11px; font-weight: 700; color: var(--muted);
     font-variant-numeric: tabular-nums; }
@@ -53,6 +54,8 @@
   .row { display: flex; gap: 8px; flex-wrap: wrap; }
   .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
   a.btn { text-decoration: none; }
+  .hint { color: var(--muted); margin: 8px 0 0; font-size: 13px; }
+  .hint:empty { display: none; }
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: var(--bg);
     padding: 10px 16px; border-radius: 999px; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.show { opacity: 1; }
@@ -62,6 +65,7 @@
 <header>
   <h1>Наши стикеры</h1>
   <div class="stats" id="stats"></div>
+  <p class="hint" id="hint"></p>
 </header>
 <div class="bar"><div class="bar-in">
   <div id="filters" style="display:contents"></div>
@@ -81,6 +85,7 @@
 </dialog>
 <div class="toast" id="toast"></div>
 
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie_light.min.js"></script>
 <script>
 const $ = s => document.querySelector(s);
@@ -88,7 +93,18 @@ const store = {
   get() { try { return new Set(JSON.parse(localStorage.getItem("favs") || "[]")); } catch { return new Set(); } },
   set(v) { try { localStorage.setItem("favs", JSON.stringify([...v])); } catch {} }
 };
-let favs = store.get(), data, packs = {}, filter = "all", sort = "top";
+let favs = store.get(), data, packs = {}, filter = "all", sort = "top", cfg = {};
+const tg = window.Telegram?.WebApp;
+const inTg = !!tg?.initData;
+if (inTg) { tg.ready(); tg.expand(); document.documentElement.classList.add("tg"); }
+function send(s) {
+  if (inTg) {
+    tg.HapticFeedback?.impactOccurred("light");
+    tg.switchInlineQuery(s.id, ["users", "groups", "channels"]);
+  } else if (cfg.bot) {
+    location.href = `https://t.me/${cfg.bot}`;
+  }
+}
 const nice = s => s.replace(/\s*\(.*\)\s*$/, "");
 const fmtDate = iso => new Date(iso).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
 const plural = (n, a, b, c) => { const m = n % 10, h = n % 100;
@@ -161,7 +177,11 @@ function render() {
       `${s.rank <= 3 && sort === "top" && filter === "all" ? `<span class="rank">#${s.rank}</span>` : ""}
        <span class="n">×${n}</span>
        <button class="fav ${favs.has(s.id) ? "on" : ""}" data-fav="${s.id}" aria-label="В любимые">♥</button>`);
-    t.onclick = e => e.target.closest(".fav") ? toggleFav(s.id) : open(s);
+    let held = false, timer;
+    t.onpointerdown = () => { held = false; timer = setTimeout(() => { held = true; open(s); }, 450); };
+    t.onpointerup = t.onpointerleave = t.onpointercancel = () => clearTimeout(timer);
+    t.oncontextmenu = e => e.preventDefault();
+    t.onclick = e => { if (held) return; e.target.closest(".fav") ? toggleFav(s.id) : inTg ? send(s) : open(s); };
     frag.append(t);
   }
   g.append(frag);
@@ -177,6 +197,11 @@ function open(s) {
   const fav = document.createElement("button"); fav.className = "btn";
   const upd = () => fav.textContent = favs.has(s.id) ? "♥ В любимых" : "♡ В любимые";
   upd(); fav.onclick = () => { toggleFav(s.id); upd(); };
+  if (inTg || cfg.bot) {
+    const b = document.createElement("button"); b.className = "btn primary";
+    b.textContent = inTg ? "Отправить" : "Отправить через бота";
+    b.onclick = () => send(s); a.append(b);
+  }
   a.append(fav);
   const p = packs[s.id];
   if (p) a.insertAdjacentHTML("beforeend",
@@ -188,14 +213,16 @@ function open(s) {
 $("#dlg").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 $("#sort").onchange = e => { sort = e.target.value; render(); };
 
-Promise.all([fetch("data.json").then(r => r.json()), fetch("packs.json").then(r => r.ok ? r.json() : {}).catch(() => ({}))])
-  .then(([d, p]) => {
+Promise.all([fetch("data.json").then(r => r.json()), fetch("config.json").then(r => r.ok ? r.json() : {}).catch(() => ({})).then(c => cfg = c), fetch("packs.json").then(r => r.ok ? r.json() : {}).catch(() => ({}))])
+  .then(([d, , p]) => {
     data = d;
     for (const [name, ids] of Object.entries(p)) ids.forEach(id => packs[id] = name);
     const m = iso => new Date(iso).toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
     $("#stats").innerHTML = `<span><b>${d.stickers.length}</b> уникальных</span>
       <span><b>${d.total.toLocaleString("ru-RU")}</b> отправок</span>
       <span>${m(d.range[0])} — ${m(d.range[1])}</span>`;
+    $("#hint").textContent = inTg ? "Тап — отправить, удержание — подробнее"
+      : cfg.bot ? `Отправлять стикеры можно из бота @${cfg.bot}` : "";
     renderFilters(); render();
   });
 </script>
