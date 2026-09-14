@@ -67,6 +67,7 @@ async function uploadMissing(chatId) {
 const ready = () => DATA.stickers.filter(s => fileIds[s.id]);
 
 async function onInline(q) {
+  console.log(`inline from ${q.from.id} q="${q.query}" offset=${q.offset}`);
   const list = ready();
   const query = q.query.trim().toLowerCase();
   const offset = Number(q.offset) || 0;
