@@ -130,6 +130,12 @@ function renderFilters() {
     b.onclick = () => { filter = v; renderFilters(); render(); };
     f.append(b);
   }
+  if (filter === "fav" && favs.size) {
+    const c = document.createElement("button"); c.className = "chip"; c.textContent = "Скопировать для пака";
+    c.onclick = () => navigator.clipboard.writeText([...favs].join(","))
+      .then(() => toast("Скопировано — скинь это Claude"), () => prompt("Скопируй:", [...favs].join(",")));
+    f.append(c);
+  }
 }
 
 function render() {
