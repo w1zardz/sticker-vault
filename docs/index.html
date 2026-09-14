@@ -101,7 +101,14 @@ if (inTg) { tg.ready(); tg.expand(); document.documentElement.classList.add("tg"
 function send(s) {
   if (inTg) {
     tg.HapticFeedback?.impactOccurred("light");
-    tg.switchInlineQuery(s.id, ["users", "groups", "channels"]);
+    try {
+      tg.switchInlineQuery(s.id, ["users", "groups", "channels"]);
+    } catch (e) {
+      const msg = String(e).includes("InlineModeDisabled")
+        ? "У бота выключен inline-режим. В @BotFather: /setinline → выбери бота → введи любую подсказку."
+        : "Не получилось открыть выбор чата: " + e;
+      tg.showAlert ? tg.showAlert(msg) : alert(msg);
+    }
   } else if (cfg.bot) {
     location.href = `https://t.me/${cfg.bot}`;
   }
