@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Наши стикеры</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧃</text></svg>">
+<style>
+  :root {
+    --bg: #f4f1ea; --card: #fffdf8; --ink: #1d1b16; --muted: #7a7466; --line: #e4dfd3;
+    --accent: #ff5a36; --accent-ink: #fff; --heart: #ff3d68;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #15140f; --card: #1f1d17; --ink: #f2eee4; --muted: #9b9585; --line: #2e2b23; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.4 ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { padding: 0 max(16px, env(safe-area-inset-left)) 80px; }
+  header { max-width: 1100px; margin: 0 auto; padding: 28px 0 8px; }
+  h1 { font-size: clamp(30px, 7vw, 52px); line-height: 1; margin: 0 0 10px; letter-spacing: -.02em; }
+  .stats { color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .stats b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .bar { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); margin: 0 -16px; padding: 10px 16px; }
+  .bar-in { max-width: 1100px; margin: 0 auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .chip, select, .btn { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    border-radius: 999px; padding: 7px 14px; cursor: pointer; }
+  .chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .spacer { flex: 1; }
+  main { max-width: 1100px; margin: 8px auto 0; display: grid; gap: 10px;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+  .tile { position: relative; aspect-ratio: 1; background: var(--card); border: 1px solid var(--line);
+    border-radius: 18px; padding: 10px; cursor: pointer; transition: transform .12s; }
+  .tile:active { transform: scale(.95); }
+  .tile img, .tile .lot { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .n { position: absolute; left: 7px; bottom: 6px; font-size: 11px; font-weight: 700; color: var(--muted);
+    font-variant-numeric: tabular-nums; }
+  .fav { position: absolute; right: 4px; top: 2px; border: 0; background: none; font-size: 18px; padding: 4px;
+    cursor: pointer; opacity: .25; filter: grayscale(1); }
+  .fav.on { opacity: 1; filter: none; }
+  .rank { position: absolute; left: 8px; top: 5px; font-size: 11px; font-weight: 800; color: var(--accent); }
+  .empty { grid-column: 1/-1; text-align: center; color: var(--muted); padding: 60px 0; }
+  dialog { border: 0; border-radius: 26px; padding: 22px; width: min(420px, calc(100vw - 32px));
+    background: var(--card); color: var(--ink); }
+  dialog::backdrop { background: rgb(0 0 0 / .45); }
+  .big { width: 100%; aspect-ratio: 1; }
+  .big img, .big .lot { width: 100%; height: 100%; object-fit: contain; }
+  .meta { margin: 12px 0; display: grid; gap: 4px; }
+  .meta div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px dashed var(--line); padding: 4px 0; }
+  .meta span:first-child { color: var(--muted); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  a.btn { text-decoration: none; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+    padding: 10px 16px; border-radius: 999px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Наши стикеры</h1>
+  <div class="stats" id="stats"></div>
+</header>
+<div class="bar"><div class="bar-in">
+  <div id="filters" style="display:contents"></div>
+  <span class="spacer"></span>
+  <select id="sort" aria-label="Сортировка">
+    <option value="top">Популярные</option>
+    <option value="new">Недавние</option>
+    <option value="old">Самые старые</option>
+  </select>
+</div></div>
+<main id="grid"></main>
+
+<dialog id="dlg">
+  <div class="big" id="big"></div>
+  <div class="meta" id="meta"></div>
+  <div class="row" id="actions"></div>
+</dialog>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie_light.min.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const store = {
+  get() { try { return new Set(JSON.parse(localStorage.getItem("favs") || "[]")); } catch { return new Set(); } },
+  set(v) { try { localStorage.setItem("favs", JSON.stringify([...v])); } catch {} }
+};
+let favs = store.get(), data, packs = {}, filter = "all", sort = "top";
+const nice = s => s.replace(/\s*\(.*\)\s*$/, "");
+const fmtDate = iso => new Date(iso).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+const plural = (n, a, b, c) => { const m = n % 10, h = n % 100;
+  return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
+
+function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("show");
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("show"), 1800); }
+
+function media(s, big) {
+  if (s.kind !== "tgs") {
+    const img = new Image(); img.src = s.src; img.alt = ""; img.decoding = "async";
+    if (!big) img.loading = "lazy";
+    return img;
+  }
+  const box = document.createElement("div"); box.className = "lot";
+  const start = () => lottie.loadAnimation({ container: box, renderer: "svg", loop: true, autoplay: true, path: s.src });
+  if (big) setTimeout(start); else lotObs.observe(Object.assign(box, { _start: start }));
+  return box;
+}
+const lotObs = new IntersectionObserver(es => es.forEach(e => {
+  if (e.isIntersecting && e.target._start) { e.target._start(); e.target._start = null; lotObs.unobserve(e.target); }
+}), { rootMargin: "200px" });
+
+function toggleFav(id) {
+  favs.has(id) ? favs.delete(id) : favs.add(id);
+  store.set(favs);
+  document.querySelectorAll(`[data-fav="${id}"]`).forEach(b => b.classList.toggle("on", favs.has(id)));
+  renderFilters();
+  if (filter === "fav") render();
+}
+
+function renderFilters() {
+  const f = $("#filters"); f.innerHTML = "";
+  const opts = [["all", "Все " + data.stickers.length], ["fav", "♥ Любимые " + favs.size],
+    ...data.senders.map(s => ["by:" + s, "От " + nice(s)])];
+  for (const [v, label] of opts) {
+    const b = document.createElement("button"); b.className = "chip"; b.textContent = label;
+    b.setAttribute("aria-pressed", filter === v);
+    b.onclick = () => { filter = v; renderFilters(); render(); };
+    f.append(b);
+  }
+}
+
+function render() {
+  const g = $("#grid"); g.innerHTML = "";
+  let list = data.stickers.map((s, i) => ({ ...s, rank: i + 1 }));
+  if (filter === "fav") list = list.filter(s => favs.has(s.id));
+  else if (filter.startsWith("by:")) {
+    const who = filter.slice(3);
+    list = list.filter(s => s.by[who]).sort((a, b) => b.by[who] - a.by[who]);
+  }
+  if (sort === "new") list.sort((a, b) => b.last.localeCompare(a.last));
+  if (sort === "old") list.sort((a, b) => a.first.localeCompare(b.first));
+  if (!list.length) {
+    g.innerHTML = `<div class="empty">${filter === "fav" ? "Пока пусто — жми ♥ на стикерах" : "Ничего нет"}</div>`;
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  for (const s of list) {
+    const t = document.createElement("div"); t.className = "tile";
+    t.append(media(s));
+    const n = filter.startsWith("by:") ? s.by[filter.slice(3)] : s.count;
+    t.insertAdjacentHTML("beforeend",
+      `${s.rank <= 3 && sort === "top" && filter === "all" ? `<span class="rank">#${s.rank}</span>` : ""}
+       <span class="n">×${n}</span>
+       <button class="fav ${favs.has(s.id) ? "on" : ""}" data-fav="${s.id}" aria-label="В любимые">♥</button>`);
+    t.onclick = e => e.target.closest(".fav") ? toggleFav(s.id) : open(s);
+    frag.append(t);
+  }
+  g.append(frag);
+}
+
+function open(s) {
+  $("#big").replaceChildren(media(s, true));
+  const rows = [["Место в топе", "#" + s.rank], ["Отправлено", `${s.count} ${plural(s.count, "раз", "раза", "раз")}`],
+    ...data.senders.filter(w => s.by[w]).map(w => [nice(w), s.by[w]]),
+    ["Впервые", fmtDate(s.first)], ["Последний раз", fmtDate(s.last)]];
+  $("#meta").innerHTML = rows.map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join("");
+  const a = $("#actions"); a.innerHTML = "";
+  const fav = document.createElement("button"); fav.className = "btn";
+  const upd = () => fav.textContent = favs.has(s.id) ? "♥ В любимых" : "♡ В любимые";
+  upd(); fav.onclick = () => { toggleFav(s.id); upd(); };
+  a.append(fav);
+  const p = packs[s.id];
+  if (p) a.insertAdjacentHTML("beforeend",
+    `<a class="btn primary" href="https://t.me/addstickers/${p}" target="_blank" rel="noopener">Открыть пак в Telegram</a>`);
+  const close = document.createElement("button"); close.className = "btn"; close.textContent = "Закрыть";
+  close.onclick = () => $("#dlg").close(); a.append(close);
+  $("#dlg").showModal();
+}
+$("#dlg").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+$("#sort").onchange = e => { sort = e.target.value; render(); };
+
+Promise.all([fetch("data.json").then(r => r.json()), fetch("packs.json").then(r => r.ok ? r.json() : {}).catch(() => ({}))])
+  .then(([d, p]) => {
+    data = d;
+    for (const [name, ids] of Object.entries(p)) ids.forEach(id => packs[id] = name);
+    const m = iso => new Date(iso).toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
+    $("#stats").innerHTML = `<span><b>${d.stickers.length}</b> уникальных</span>
+      <span><b>${d.total.toLocaleString("ru-RU")}</b> отправок</span>
+      <span>${m(d.range[0])} — ${m(d.range[1])}</span>`;
+    renderFilters(); render();
+  });
+</script>
+</body>
+</html>
