@@ -73,7 +73,7 @@ async function onInline(q) {
   const offset = Number(q.offset) || 0;
   let ordered = list;
   const pick = list.find(s => s.id === query);
-  if (pick) ordered = [pick, ...list.filter(s => s !== pick)];
+  if (pick) ordered = [pick];
   const page = ordered.slice(offset, offset + 50);
   await call("answerInlineQuery", {
     inline_query_id: q.id,
